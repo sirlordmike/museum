@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 const canvas = document.querySelector('canvas.webgl');
 let mixer;
+let sunsetMesh = null;
 const clock = new THREE.Clock();
 
 // scene
@@ -12,20 +13,57 @@ const scene = new THREE.Scene();
 // light
 const ambients = new THREE.AmbientLight(0xffffff, 2);
 const dLight = new THREE.DirectionalLight(0xffffff, 3);
-const lightHelper = new THREE.CameraHelper(dLight.shadow.camera);
-dLight.position.set(.1, 5, 0);
+dLight.position.set(0.1, 5, 0);
 dLight.castShadow = true;
 
-scene.add(ambients, dLight, lightHelper);
+scene.add(ambients, dLight); // Removed lightHelper so wireframe lines don't show in production
 dLight.shadow.camera.left = -10;
 dLight.shadow.camera.right = 10;
 dLight.shadow.camera.top = 10;
 dLight.shadow.camera.bottom = -10;
-
 dLight.shadow.camera.near = 0.5;
 dLight.shadow.camera.far = 100;
 dLight.shadow.camera.updateProjectionMatrix();
-lightHelper.update();
+
+const site = "https://bradorabstractart.com";
+const textureLoader = new THREE.TextureLoader();
+textureLoader.setCrossOrigin('anonymous');
+
+async function applyVisitorPicture() {
+  if (!sunsetMesh) return;
+
+  try {
+    // 1. Get the newest museum entry (cache-busted with timestamp)
+    const entries = await fetch(`${site}/wp-json/wp/v2/museum?per_page=1&_=${Date.now()}`)
+      .then(r => r.json());
+    if (!entries.length) return;
+
+    const imageId = entries[0].acf?.image;
+    if (!imageId) return;
+
+    // 2. Turn the image ID into the actual file link
+    const media = await fetch(`${site}/wp-json/wp/v2/media/${imageId}`)
+      .then(r => r.json());
+    const imageUrl = media.source_url;
+
+    // 3. Put it on the mesh called pPlane2
+    textureLoader.load(imageUrl, (texture) => {
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.flipY = false;
+      sunsetMesh.traverse((child) => {
+        if (child.isMesh && child.name === "pPlane2") {
+          if (child.material.map) child.material.map.dispose();
+          child.material = child.material.clone();
+          child.material.map = texture;
+          child.material.needsUpdate = true;
+        }
+      });
+    });
+  } catch (err) {
+    console.error("Visitor picture failed:", err);
+  }
+}
+
 // 3D museum
 const loader = new GLTFLoader();
 loader.load(
@@ -46,71 +84,27 @@ loader.load(
             mixer.clipAction(gltf.animations[0]).play();
         }
     },
-    (xhr) => {
-        if (xhr.total) {
-            console.log((xhr.loaded / xhr.total * 100).toFixed(0) + '% loaded');
-        }
-    },
-    (error) => {
-        console.error('An error happened', error);
-    }
+    undefined,
+    (error) => console.error('An error happened', error)
 );
+
 loader.load(
     import.meta.env.BASE_URL + 'uploadmesh.glb',
     (gltf) => {
-        const sunset = gltf.scene;
-        scene.add(sunset);
-
-const site = "https://kinetic-movements.local";
-
-async function applyVisitorPicture(sunset) {
-  try {
-    // 1. Get the newest museum entry (newest comes first)
-    const entries = await fetch(`${site}/wp-json/wp/v2/museum?per_page=1`)
-      .then(r => r.json());
-    if (!entries.length) return;
-
-    const imageId = entries[0].acf.image;
-    if (!imageId) return;
-
-        // 2. Turn the image ID into the actual file link
-    const media = await fetch(`${site}/wp-json/wp/v2/media/${imageId}`)
-      .then(r => r.json());
-    const imageUrl = media.source_url;
-
-    // 3. Put it on the mesh called pPlane2
-    const textureLoader = new THREE.TextureLoader();
-    textureLoader.setCrossOrigin('anonymous');
-    textureLoader.load(imageUrl, (texture) => {
-      texture.colorSpace = THREE.SRGBColorSpace;
-      texture.flipY = false;
-      sunset.traverse((child) => {
-        if (child.isMesh && child.name === "pPlane2") {
-          child.material = child.material.clone();
-          child.material.map = texture;
-          child.material.needsUpdate = true;
-        }
-      });
-    });
-
-  } catch (err) {
-    console.error("Visitor picture failed:", err);
-  }
-}
-
-// Call it right after the model is added to the scene:
-applyVisitorPicture(sunset);
-
+        sunsetMesh = gltf.scene;
+        scene.add(sunsetMesh);
+        applyVisitorPicture(); // Load latest on startup
     },
-    (xhr) => {
-        if (xhr.total) {
-            console.log((xhr.loaded / xhr.total * 100).toFixed(0) + '% loaded');
-        }
-    },
-    (error) => {
-        console.error('An error happened', error);
-    }
+    undefined,
+    (error) => console.error('An error happened', error)
 );
+
+// Listen for upload notification from the parent Elementor/WordPress page
+window.addEventListener('message', (event) => {
+    if (event.data === 'update-painting') {
+        applyVisitorPicture();
+    }
+});
 
 // camera
 const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 100);
@@ -118,7 +112,7 @@ camera.position.z = 2;
 scene.add(camera);
 
 // renderer
-const renderer = new THREE.WebGLRenderer({ canvas: canvas });
+const renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
