@@ -38,13 +38,13 @@ async function applyVisitorPicture() {
       .then(r => r.json());
     if (!entries.length) return;
 
-    const imageId = entries[0].acf?.image;
+    const imageField = entries[0].acf?.image;
+    const imageId = typeof imageField === 'object' ? imageField.ID : imageField;
     if (!imageId) return;
 
-    // 2. Turn the image ID into the actual file link
-    const media = await fetch(`${site}/wp-json/wp/v2/media/${imageId}`)
-      .then(r => r.json());
-    const imageUrl = media.source_url;
+    // 2. Load via custom REST route so Bluehost doesn't strip CORS headers
+    const imageUrl = `${site}/wp-json/museum/v1/image/${imageId}?_=${Date.now()}`;
+
 
     // 3. Put it on the mesh called pPlane2
     textureLoader.load(imageUrl, (texture) => {
