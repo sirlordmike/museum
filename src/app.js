@@ -43,7 +43,8 @@ async function applyVisitorPicture() {
     if (!imageId) return;
 
     // 2. Load via custom REST route so Bluehost doesn't strip CORS headers
-    const imageUrl = `${site}/wp-json/museum/v1/image/${imageId}?_=${Date.now()}`;
+    // 2. Load via custom REST route so Bluehost doesn't strip CORS headers
+    const imageUrl = `${site}/wp-json/artgallery/v1/image/${imageId}?_=${Date.now()}`;
 
 
     // 3. Put it on the mesh called pPlane2
