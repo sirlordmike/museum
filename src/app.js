@@ -48,18 +48,29 @@ async function applyVisitorPicture() {
 
 
     // 3. Put it on the mesh called pPlane2
-    textureLoader.load(imageUrl, (texture) => {
+       textureLoader.load(imageUrl, (texture) => {
       texture.colorSpace = THREE.SRGBColorSpace;
       texture.flipY = false;
+
       sunsetMesh.traverse((child) => {
         if (child.isMesh && child.name === "pPlane2") {
-          if (child.material.map) child.material.map.dispose();
+          const oldMap = child.material.map;
+
+          // Match original UV vertical alignment if present, then flip horizontally
+          texture.wrapS = THREE.RepeatWrapping;
+          texture.wrapT = THREE.RepeatWrapping;
+          texture.repeat.set(-1, oldMap ? oldMap.repeat.y : 1);
+          texture.offset.set(1, oldMap ? oldMap.offset.y : 0);
+          texture.needsUpdate = true;
+
+          if (oldMap) oldMap.dispose();
           child.material = child.material.clone();
           child.material.map = texture;
           child.material.needsUpdate = true;
         }
       });
     });
+
   } catch (err) {
     console.error("Visitor picture failed:", err);
   }
