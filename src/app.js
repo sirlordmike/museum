@@ -47,13 +47,13 @@ async function applyVisitorPicture() {
     const imageUrl = `${site}/wp-json/artgallery/v1/image/${imageId}?_=${Date.now()}`;
 
 
-    // 3. Put it on the mesh called pPlane2
+    // 3. Put it on the mesh called pPlane1
        textureLoader.load(imageUrl, (texture) => {
       texture.colorSpace = THREE.SRGBColorSpace;
       texture.flipY = false;
 
       sunsetMesh.traverse((child) => {
-        if (child.isMesh && child.name === "pPlane2") {
+        if (child.isMesh && child.name === "pPlane1") {
           const oldMap = child.material.map;
 
           // Match original UV vertical alignment if present, then flip horizontally
