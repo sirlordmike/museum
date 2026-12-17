@@ -83,7 +83,6 @@ loader.load(
     (gltf) => {
         const model = gltf.scene;
         scene.add(model);
-
         model.traverse((child) => {
             if (child.isMesh) {
                 child.castShadow = true;
@@ -120,7 +119,7 @@ window.addEventListener('message', (event) => {
 
 // camera
 const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 100);
-camera.position.z = 2;
+camera.position.z = 7;
 scene.add(camera);
 
 // renderer
