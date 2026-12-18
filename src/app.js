@@ -59,8 +59,8 @@ async function applyVisitorPicture() {
           // Match original UV vertical alignment if present, then flip horizontally
           texture.wrapS = THREE.RepeatWrapping;
           texture.wrapT = THREE.RepeatWrapping;
-          texture.repeat.set(-1, oldMap ? oldMap.repeat.y : 1);
-          texture.offset.set(1, oldMap ? oldMap.offset.y : 0);
+          texture.repeat.set(1, oldMap ? oldMap.repeat.y : 1);
+          texture.offset.set(0, oldMap ? oldMap.offset.y : 0);
           texture.needsUpdate = true;
 
           if (oldMap) oldMap.dispose();
