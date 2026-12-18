@@ -51,7 +51,6 @@ async function applyVisitorPicture() {
        textureLoader.load(imageUrl, (texture) => {
       texture.colorSpace = THREE.SRGBColorSpace;
       texture.flipY = false;
-      texture.flipX = true;
 
       sunsetMesh.traverse((child) => {
         if (child.isMesh && child.name === "pPlane1") {
