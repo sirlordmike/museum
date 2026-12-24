@@ -5,6 +5,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 const canvas = document.querySelector('canvas.webgl');
 let mixer;
 let sunsetMesh = null;
+let pendingUpdate = false;
 const clock = new THREE.Clock();
 
 // scene
@@ -16,7 +17,7 @@ const dLight = new THREE.DirectionalLight(0xffffff, 3);
 dLight.position.set(0.1, 5, 0);
 dLight.castShadow = true;
 
-scene.add(ambients, dLight); // Removed lightHelper so wireframe lines don't show in production
+scene.add(ambients, dLight);
 dLight.shadow.camera.left = -10;
 dLight.shadow.camera.right = 10;
 dLight.shadow.camera.top = 10;
@@ -30,46 +31,64 @@ const textureLoader = new THREE.TextureLoader();
 textureLoader.setCrossOrigin('anonymous');
 
 async function applyVisitorPicture() {
-  if (!sunsetMesh) return;
+  if (!sunsetMesh) {
+    pendingUpdate = true;
+    return;
+  }
+  pendingUpdate = false;
 
   try {
     // 1. Get the newest museum entry (cache-busted with timestamp)
-    const entries = await fetch(`${site}/wp-json/wp/v2/museum?per_page=1&_=${Date.now()}`)
-      .then(r => r.json());
+    const entries = await fetch(`${site}/wp-json/wp/v2/museum?per_page=1&_=${Date.now()}`, {
+      cache: 'no-store'
+    }).then(r => r.json());
     if (!entries.length) return;
 
     const imageField = entries[0].acf?.image;
-    const imageId = typeof imageField === 'object' ? imageField.ID : imageField;
-    if (!imageId) return;
+    if (!imageField) return; // Safely exit if null or empty (prevents null.ID crash)
 
-    // 2. Load via custom REST route so Bluehost doesn't strip CORS headers
-    // 2. Load via custom REST route so Bluehost doesn't strip CORS headers
-    const imageUrl = `${site}/wp-json/artgallery/v1/image/${imageId}?_=${Date.now()}`;
+    let imageUrl;
+    if (typeof imageField === 'string' && imageField.startsWith('http')) {
+      // Guest / Mobile upload saved as a direct URL
+      const separator = imageField.includes('?') ? '&' : '?';
+      imageUrl = `${imageField}${separator}_=${Date.now()}`;
+    } else {
+      // Logged-in upload saved as an Attachment ID or object
+      const imageId = typeof imageField === 'object' ? imageField.ID : imageField;
+      if (!imageId) return;
+      imageUrl = `${site}/wp-json/artgallery/v1/image/${imageId}?_=${Date.now()}`;
+    }
 
+    // 2. Put it on the mesh called pPlane1 (mobile-safe WebGL settings)
+    textureLoader.load(
+      imageUrl,
+      (texture) => {
+        texture.colorSpace = THREE.SRGBColorSpace;
+        texture.flipY = false;
+        texture.generateMipmaps = false;
+        texture.minFilter = THREE.LinearFilter;
+        texture.magFilter = THREE.LinearFilter;
+        texture.wrapS = THREE.ClampToEdgeWrapping;
+        texture.wrapT = THREE.ClampToEdgeWrapping;
 
-    // 3. Put it on the mesh called pPlane1
-       textureLoader.load(imageUrl, (texture) => {
-      texture.colorSpace = THREE.SRGBColorSpace;
-      texture.flipY = false;
+        sunsetMesh.traverse((child) => {
+          if (child.isMesh && child.name === "pPlane1") {
+            const oldMap = child.material.map;
 
-      sunsetMesh.traverse((child) => {
-        if (child.isMesh && child.name === "pPlane1") {
-          const oldMap = child.material.map;
+            texture.repeat.set(1, oldMap ? oldMap.repeat.y : 1);
+            texture.offset.set(0, oldMap ? oldMap.offset.y : 0);
+            texture.needsUpdate = true;
 
-          // Match original UV vertical alignment if present, then flip horizontally
-          texture.wrapS = THREE.RepeatWrapping;
-          texture.wrapT = THREE.RepeatWrapping;
-          texture.repeat.set(1, oldMap ? oldMap.repeat.y : 1);
-          texture.offset.set(0, oldMap ? oldMap.offset.y : 0);
-          texture.needsUpdate = true;
-
-          if (oldMap) oldMap.dispose();
-          child.material = child.material.clone();
-          child.material.map = texture;
-          child.material.needsUpdate = true;
-        }
-      });
-    });
+            if (oldMap) oldMap.dispose();
+            child.material = child.material.clone();
+            child.material.map = texture;
+            child.material.needsUpdate = true;
+          }
+        });
+      },
+      undefined,
+      (err) => console.error("TextureLoader failed:", err)
+    );
 
   } catch (err) {
     console.error("Visitor picture failed:", err);
@@ -79,42 +98,42 @@ async function applyVisitorPicture() {
 // 3D museum
 const loader = new GLTFLoader();
 loader.load(
-    import.meta.env.BASE_URL + '12345.glb',
-    (gltf) => {
-        const model = gltf.scene;
-        scene.add(model);
-        model.traverse((child) => {
-            if (child.isMesh) {
-                child.castShadow = true;
-                child.receiveShadow = true;
-            }
-        });
+  import.meta.env.BASE_URL + '12345.glb',
+  (gltf) => {
+    const model = gltf.scene;
+    scene.add(model);
+    model.traverse((child) => {
+      if (child.isMesh) {
+        child.castShadow = true;
+        child.receiveShadow = true;
+      }
+    });
 
-        if (gltf.animations && gltf.animations.length > 0) {
-            mixer = new THREE.AnimationMixer(model);
-            mixer.clipAction(gltf.animations[0]).play();
-        }
-    },
-    undefined,
-    (error) => console.error('An error happened', error)
+    if (gltf.animations && gltf.animations.length > 0) {
+      mixer = new THREE.AnimationMixer(model);
+      mixer.clipAction(gltf.animations[0]).play();
+    }
+  },
+  undefined,
+  (error) => console.error('An error happened', error)
 );
 
 loader.load(
-    import.meta.env.BASE_URL + 'uploadmesh.glb',
-    (gltf) => {
-        sunsetMesh = gltf.scene;
-        scene.add(sunsetMesh);
-        applyVisitorPicture(); // Load latest on startup
-    },
-    undefined,
-    (error) => console.error('An error happened', error)
+  import.meta.env.BASE_URL + 'uploadmesh.glb',
+  (gltf) => {
+    sunsetMesh = gltf.scene;
+    scene.add(sunsetMesh);
+    applyVisitorPicture(); // Load latest on startup
+  },
+  undefined,
+  (error) => console.error('An error happened', error)
 );
 
-// Listen for upload notification from the parent Elementor/WordPress page
+// Listen for upload notification from the parent WordPress page
 window.addEventListener('message', (event) => {
-    if (event.data === 'update-painting') {
-        applyVisitorPicture();
-    }
+  if (event.data === 'update-painting') {
+    applyVisitorPicture();
+  }
 });
 
 // camera
@@ -130,10 +149,10 @@ renderer.shadowMap.enabled = true;
 
 // resize
 window.addEventListener('resize', () => {
-    camera.aspect = window.innerWidth / window.innerHeight;
-    camera.updateProjectionMatrix();
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 });
 
 // controls
@@ -142,11 +161,11 @@ controls.enableDamping = true;
 
 // animate
 const animate = () => {
-    const delta = clock.getDelta();
-    if (mixer) mixer.update(delta);
+  const delta = clock.getDelta();
+  if (mixer) mixer.update(delta);
 
-    controls.update();
-    renderer.render(scene, camera);
-    requestAnimationFrame(animate);
+  controls.update();
+  renderer.render(scene, camera);
+  requestAnimationFrame(animate);
 };
 animate();
